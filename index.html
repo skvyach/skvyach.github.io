@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1d2733">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="apple-touch-icon.png">
+<title>Помогатор PDF</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js"></script>
+<style>
+:root{
+  --ink:#1d2733; --soft:#46586c; --paper:#f5f6f4; --panel:#fff;
+  --line:#dcdfe3; --wax:#8e2f2f; --waxd:#6f2222; --ok:#2e6b45; --gold:#b08d57;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--paper);overscroll-behavior:none;
+     position:fixed;inset:0;overflow:hidden;
+     font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
+     color:var(--ink);font-size:16px}
+/* высота нижней панели с учётом безопасной зоны айфона */
+:root{--navh:60px;--safe:env(safe-area-inset-bottom,0px)}
+header{position:fixed;top:0;left:0;right:0;z-index:20;
+       background:var(--ink);color:#fff;
+       padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;
+       display:flex;align-items:center;gap:10px;
+       height:calc(env(safe-area-inset-top) + 54px)}
+#hBack{display:none;flex:none;width:42px;height:42px;border:0;border-radius:13px;
+       background:rgba(255,255,255,.12);color:#fff;font-size:24px;line-height:1;
+       align-items:center;justify-content:center;font-family:inherit}
+#hBack.show{display:flex}
+#hBack:active{background:rgba(255,255,255,.25)}
+header img{width:26px;height:26px;border-radius:6px}
+header h1{font-family:Georgia,serif;font-size:18px;font-weight:400}
+header .pg{margin-left:auto;font-size:12px;color:#9fadba}
+
+.viewport{position:fixed;left:0;right:0;
+    top:calc(env(safe-area-inset-top) + 54px);
+    bottom:0;
+    overflow:hidden;background:var(--paper)}
+.track{height:100%;position:relative;pointer-events:none}
+.panel{pointer-events:auto}
+.panel{position:absolute;inset:0;overflow-y:auto;background:var(--paper);
+       -webkit-overflow-scrolling:touch;
+       padding:18px 16px calc(env(safe-area-inset-bottom) + 40px);
+       transform:translateX(102%);visibility:hidden;z-index:5;
+       transition:transform .38s cubic-bezier(.32,.72,.3,1), visibility 0s .38s}
+.panel.open{transform:translateX(0);visibility:visible;transition:transform .38s cubic-bezier(.32,.72,.3,1)}
+
+/* ── главный экран-каталог ── */
+.home{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+      padding:12px 14px calc(env(safe-area-inset-bottom) + 14px);
+      transition:transform .38s cubic-bezier(.32,.72,.3,1),opacity .38s}
+.home.dim{transform:translateX(-14%) scale(.97);opacity:.4}
+.home h2{margin-bottom:2px;font-size:19px}
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+.hcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+       padding:11px 11px 9px;display:flex;flex-direction:column;gap:7px;
+       box-shadow:0 1px 5px rgba(20,30,45,.05);
+       transition:transform .15s}
+.hcard:active{transform:scale(.95)}
+.hcard .iq{width:38px;height:38px;border-radius:11px;display:flex;
+       align-items:center;justify-content:center}
+.hcard .iq svg{width:21px;height:21px;stroke:#fff;fill:none;
+       stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hcard b{font-size:13.5px;color:var(--ink);line-height:1.2}
+.hcard span{font-size:10.5px;color:var(--soft);line-height:1.25;margin-top:-4px}
+.hcard .go{margin-top:2px;align-self:flex-end;font-weight:700;font-size:14px;line-height:1}
+h2{font-family:Georgia,serif;font-size:22px;font-weight:400}
+.u{width:64px;height:3px;background:var(--wax);border-radius:2px;margin:5px 0 7px}
+.desc{color:var(--soft);font-size:13.5px;line-height:1.4;margin-bottom:14px}
+
+.pick{display:flex;align-items:center;gap:13px;width:100%;
+      background:var(--panel);border:1.5px dashed #adb6bf;border-radius:14px;
+      padding:15px 16px;margin-bottom:12px}
+.pick:active{background:#fdf9f8;border-color:var(--wax)}
+.pick .ic{width:44px;height:44px;flex:none;border-radius:12px;background:#f2eae9;
+          color:var(--wax);font-size:21px;display:flex;align-items:center;
+          justify-content:center}
+.pick .tx b{display:block;font-size:15.5px}
+.pick .tx span{font-size:12.5px;color:var(--soft)}
+.pick input{display:none}
+
+.btn{display:block;width:100%;border:0;border-radius:13px;padding:14px;
+     font-size:16px;font-weight:600;margin-top:10px;font-family:inherit;color:var(--ink)}
+.btn:active{transform:scale(.985)}
+.btn-wax{background:var(--wax);color:#fff}
+.btn-ghost{background:var(--panel);border:1px solid var(--line)}
+.btn[disabled]{opacity:.4}
+.mini{display:inline-block;width:auto;padding:9px 16px;font-size:14px;margin:8px 8px 0 0}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}
+.chip{background:var(--panel);border:1.5px solid var(--line);border-radius:20px;
+      padding:8px 14px;font-size:13.5px}
+.chip.sel{border-color:var(--wax);background:#fdf9f8;color:var(--waxd);font-weight:600}
+.lbl{font-size:12px;color:var(--waxd);font-weight:700;margin:12px 0 4px;
+     text-transform:uppercase;letter-spacing:.4px}
+input[type=text],input[type=number]{width:100%;border:1.5px solid var(--line);
+     border-radius:11px;padding:11px 13px;font-size:15px;background:var(--panel);
+     font-family:inherit;color:var(--ink)}
+input:focus{outline:none;border-color:var(--wax)}
+
+.row{display:flex;align-items:center;gap:10px;background:var(--panel);
+     border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:8px}
+.row .n{background:var(--wax);color:#fff;font-size:12px;font-weight:700;
+        border-radius:7px;padding:3px 8px;flex:none}
+.row .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+           white-space:nowrap;font-size:14px}
+.row button{border:0;background:#f0f1ef;border-radius:9px;width:36px;height:36px;
+            font-size:15px;color:var(--ink);flex:none}
+.row .rm{color:var(--wax)}
+
+.res{margin-top:12px;padding:12px 14px;border-radius:11px;font-size:14px;display:none}
+.res.show{display:block}
+.res.ok{background:#eef5f0;color:var(--ok)}
+.res.err{background:#f9efef;color:var(--waxd)}
+.prog{margin-top:12px;display:none}
+.prog.show{display:block}
+.prog i{display:block;height:5px;background:var(--wax);border-radius:3px;width:0;transition:width .2s}
+.prog span{font-size:12px;color:var(--soft)}
+.note{margin-top:12px;font-size:12.5px;color:#5c4a15;background:#faf5e7;
+      border-left:3px solid #b8933a;padding:9px 12px;border-radius:0 9px 9px 0;line-height:1.4}
+
+.opt{background:var(--panel);border:1.5px solid var(--line);border-radius:12px;
+     padding:12px 14px;margin-bottom:8px}
+.opt.sel{border-color:var(--wax);background:#fdf9f8}
+.opt b{font-size:15px}.opt span{display:block;font-size:12.5px;color:var(--soft)}
+
+.pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:8px}
+.pg{background:var(--panel);border:1.5px solid var(--line);border-radius:11px;
+    padding:6px;text-align:center}
+.pg.selq{border-color:var(--wax);box-shadow:0 0 0 2px rgba(142,47,47,.12)}
+.pg img{width:100%;border-radius:6px}
+.pg .num{font-size:11px;color:var(--soft);margin:3px 0}
+.pg .acts{display:flex;justify-content:center;gap:5px}
+.pg .acts button{border:0;background:#f0f1ef;border-radius:8px;width:31px;height:31px;font-size:13px}
+textarea{width:100%;height:40vh;border:1.5px solid var(--line);border-radius:12px;
+     padding:12px;font-size:14px;font-family:inherit;background:var(--panel);
+     color:var(--ink);resize:none;margin-top:4px}
+.kv{background:var(--panel);border:1px solid var(--line);border-radius:11px;
+    padding:4px 14px;margin-top:8px}
+.kv div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;
+        border-bottom:1px solid #eef0f1;font-size:13.5px}
+.kv div:last-child{border:none}
+.kv b{color:var(--soft);font-weight:500;flex:none}
+.kv span{text-align:right;word-break:break-all}
+.switch{display:flex;align-items:center;justify-content:space-between;
+        background:var(--panel);border:1.5px solid var(--line);border-radius:12px;
+        padding:11px 14px;margin-top:8px;font-size:14.5px}
+.tgl{width:48px;height:28px;border-radius:14px;background:#d4d8dc;position:relative;
+     transition:background .2s;flex:none}
+.tgl::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;
+     border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.tgl.on{background:var(--wax)}
+.tgl.on::after{left:23px}
+
+
+/* предпросмотр документа */
+.preview{position:fixed;inset:0;z-index:60;background:rgba(20,26,34,.92);
+         display:none;flex-direction:column}
+.preview.show{display:flex}
+.preview .pbar{flex:none;display:flex;align-items:center;gap:12px;
+     padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;color:#fff}
+.preview .pbar b{font-family:Georgia,serif;font-size:16px;font-weight:400;flex:1;
+     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview .pbar button{background:rgba(255,255,255,.14);border:0;color:#fff;
+     border-radius:9px;width:40px;height:40px;font-size:16px}
+.preview .pwrap{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;
+     padding:10px 10px calc(env(safe-area-inset-bottom) + 10px);text-align:center}
+.preview .pwrap img{max-width:100%;border-radius:6px;margin-bottom:10px;
+     box-shadow:0 4px 20px rgba(0,0,0,.4)}
+.preview .ploading{color:#c4ccd4;font-size:14px;margin-top:40px}
+</style>
+</head>
+<body>
+<header>
+  <button id="hBack">‹</button>
+  <img id="hLogo" src="apple-touch-icon.png" alt="" onerror="this.style.display='none'">
+  <h1 id="hTitle">Помогатор PDF</h1>
+</header>
+
+<div class="viewport" id="vp">
+<div class="home" id="home">
+  <h2>Все инструменты</h2><div class="u"></div>
+  <div class="hgrid" id="hgrid"></div>
+</div>
+<div class="track" id="track">
+
+<!-- 0 Сжатие -->
+<section class="panel">
+  <h2>Сжатие PDF</h2><div class="u"></div>
+  <p class="desc">Уменьшение размера для почты и загрузки в судебные системы.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать PDF</b><span id="cName">файл не выбран</span></span>
+    <input type="file" id="cIn" accept="application/pdf"></label>
+  <div class="opt sel" data-q="0.8" data-s="1.5"><b>Лёгкое</b><span>максимальное качество</span></div>
+  <div class="opt" data-q="0.65" data-s="1.2"><b>Среднее</b><span>для подачи в суд</span></div>
+  <div class="opt" data-q="0.5" data-s="1.0"><b>Сильное</b><span>минимальный размер</span></div>
+  <button class="btn btn-wax" id="cGo" disabled>Сжать</button>
+  <button class="btn btn-ghost mini" id="cPrev" disabled>Предпросмотр</button>
+  <button class="btn btn-ghost mini" id="cClr">Очистить</button>
+  <div class="prog" id="cP"><i></i><span></span></div>
+  <div class="res" id="cR"></div>
+</section>
+
+<!-- 1 Объединение -->
+<section class="panel">
+  <h2>Объединение</h2><div class="u"></div>
+  <p class="desc">Иск и приложения — в один файл. Порядок меняется стрелками.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Добавить PDF-файлы</b><span>можно несколько сразу</span></span>
+    <input type="file" id="mIn" accept="application/pdf" multiple></label>
+  <div id="mList"></div>
+  <button class="btn btn-wax" id="mGo" disabled>Объединить</button>
+  <button class="btn btn-ghost mini" id="mClr">Очистить</button>
+  <div class="prog" id="mP"><i></i><span></span></div>
+  <div class="res" id="mR"></div>
+</section>
+
+<!-- 2 Страницы -->
+<section class="panel">
+  <h2>Страницы</h2><div class="u"></div>
+  <p class="desc">Поворот ⟳, галочка — отметить для извлечения, ✕ — удалить.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать PDF</b><span id="pName">откроются миниатюры</span></span>
+    <input type="file" id="pIn" accept="application/pdf"></label>
+  <div class="pgrid" id="pGrid"></div>
+  <button class="btn btn-wax" id="pSave" disabled>Сохранить документ</button>
+  <button class="btn btn-ghost" id="pExtract" disabled>Извлечь отмеченные</button>
+  <button class="btn btn-ghost mini" id="pClr">Очистить</button>
+  <div class="prog" id="pP"><i></i><span></span></div>
+  <div class="res" id="pR"></div>
+</section>
+
+<!-- 3 Фото→PDF -->
+<section class="panel">
+  <h2>Фото → PDF</h2><div class="u"></div>
+  <p class="desc">Снимки документов с камеры — в один PDF формата А4.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать фото</b><span>камера или галерея, можно несколько</span></span>
+    <input type="file" id="vIn" accept="image/*" multiple></label>
+  <div id="vList"></div>
+  <button class="btn btn-wax" id="vGo" disabled>Создать PDF</button>
+  <button class="btn btn-ghost mini" id="vClr">Очистить</button>
+  <div class="prog" id="vP"><i></i><span></span></div>
+  <div class="res" id="vR"></div>
+</section>
+
+<!-- 4 Штамп -->
+<section class="panel">
+  <h2>Штамп</h2><div class="u"></div>
+  <p class="desc">«КОПИЯ», «КОПИЯ ВЕРНА» или свой текст — на все страницы.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать PDF</b><span id="sName">файл не выбран</span></span>
+    <input type="file" id="sIn" accept="application/pdf"></label>
+  <div class="lbl">Текст штампа</div>
+  <div class="chips" id="sPresets"></div>
+  <input type="text" id="sText" value="КОПИЯ" placeholder="Свой текст…">
+  <div class="lbl">Расположение</div>
+  <div class="chips" id="sPos"></div>
+  <div class="lbl">Цвет</div>
+  <div class="chips" id="sCol"></div>
+  <button class="btn btn-wax" id="sGo" disabled>Поставить штамп</button>
+  <button class="btn btn-ghost mini" id="sPrev" disabled>Предпросмотр</button>
+  <button class="btn btn-ghost mini" id="sClr">Очистить</button>
+  <div class="note">Страницы конвертируются в изображения — текстовый слой (поиск) в итоговом файле не сохраняется.</div>
+  <div class="prog" id="sP"><i></i><span></span></div>
+  <div class="res" id="sR"></div>
+</section>
+
+<!-- 5 Нумерация -->
+<section class="panel">
+  <h2>Нумерация</h2><div class="u"></div>
+  <p class="desc">Сквозная нумерация листов для прошивки приложений. Текстовый слой сохраняется.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать PDF</b><span id="nName">файл не выбран</span></span>
+    <input type="file" id="nIn" accept="application/pdf"></label>
+  <div class="lbl">Положение</div>
+  <div class="chips" id="nPos"></div>
+  <div class="lbl">Формат</div>
+  <div class="chips" id="nFmt"></div>
+  <div class="lbl">Начать с номера</div>
+  <input type="number" id="nStart" value="1" min="1" inputmode="numeric">
+  <div class="switch">Не нумеровать первую страницу<span class="tgl" id="nSkip"></span></div>
+  <button class="btn btn-wax" id="nGo" disabled>Пронумеровать</button>
+  <button class="btn btn-ghost mini" id="nPrev" disabled>Предпросмотр</button>
+  <button class="btn btn-ghost mini" id="nClr">Очистить</button>
+  <div class="prog" id="nP"><i></i><span></span></div>
+  <div class="res" id="nR"></div>
+</section>
+
+<!-- 6 Текст -->
+<section class="panel">
+  <h2>Чтение текста</h2><div class="u"></div>
+  <p class="desc">Текст из PDF или фото — выделяйте и копируйте. Для сканов — распознавание.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать PDF или фото</b><span id="tName">файл не выбран</span></span>
+    <input type="file" id="tIn" accept="application/pdf,image/*"></label>
+  <button class="btn btn-ghost" id="tOcr" style="display:none">Распознать текст (OCR)</button>
+  <textarea id="tOut" placeholder="Здесь появится текст…" readonly></textarea>
+  <button class="btn btn-wax" id="tCopy" disabled>Скопировать всё</button>
+  <button class="btn btn-ghost mini" id="tClr">Очистить</button>
+  <div class="prog" id="tP"><i></i><span></span></div>
+  <div class="res" id="tR"></div>
+</section>
+
+<!-- 7 Инфо -->
+<section class="panel">
+  <h2>Метаданные</h2><div class="u"></div>
+  <p class="desc">Скрытые свойства файла: автор, программа, даты. Проверяйте перед отправкой оппоненту.</p>
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Выбрать PDF</b><span id="iName">файл не выбран</span></span>
+    <input type="file" id="iIn" accept="application/pdf"></label>
+  <div class="kv" id="iKV" style="display:none"></div>
+  <button class="btn btn-wax" id="iGo" disabled>Очистить метаданные и сохранить</button>
+  <button class="btn btn-ghost mini" id="iPrev" disabled>Предпросмотр</button>
+  <button class="btn btn-ghost mini" id="iClr">Очистить</button>
+  <div class="res" id="iR"></div>
+</section>
+
+<!-- 8 ИИ-анализ -->
+<section class="panel">
+  <h2>ИИ-анализ</h2><div class="u"></div>
+  <p class="desc">Юридический помощник на базе ИИ: раскрывает суть документа,
+     выделяет главное, риски и сроки. Добавьте текст или файлы (PDF, DOC, фото)
+     — из них извлекается текст и отправляется на анализ.</p>
+
+  <div class="lbl">Что сделать</div>
+  <div class="chips" id="aiMode"></div>
+
+  <label class="pick"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><line x1="12" y1="8.5" x2="12" y2="15.5"/><line x1="8.5" y1="12" x2="15.5" y2="12"/></svg></span>
+    <span class="tx"><b>Добавить файлы</b><span>PDF, PNG, JPG — можно несколько</span></span>
+    <input type="file" id="aiIn" accept="application/pdf,image/*" multiple></label>
+  <div id="aiFiles"></div>
+
+  <div class="lbl">Или вставьте текст</div>
+  <textarea id="aiText" placeholder="Вставьте текст документа сюда…" style="height:22vh" ></textarea>
+
+  <button class="btn btn-wax" id="aiGo">Проанализировать</button>
+  <button class="btn btn-ghost mini" id="aiClr">Очистить</button>
+
+  <div class="prog" id="aiP"><i></i><span></span></div>
+  <div class="res" id="aiR"></div>
+  <div id="aiOut" style="display:none;margin-top:12px;background:var(--panel);
+       border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+       font-size:14px;line-height:1.5;white-space:pre-wrap"></div>
+  <button class="btn btn-ghost mini" id="aiCopy" style="display:none">Скопировать ответ</button>
+
+  <div class="note" id="aiKeyNote">
+    Для работы нужен бесплатный ключ доступа к ИИ (DeepSeek). Получите его на
+    platform.deepseek.com → API keys, затем вставьте ниже — он сохранится
+    только на этом устройстве.
+    <input type="text" id="aiKey" placeholder="Вставьте ключ (sk-…)"
+       style="margin-top:8px" autocomplete="off">
+    <button class="btn btn-ghost mini" id="aiKeySave" style="margin-top:8px">Сохранить ключ</button>
+  </div>
+</section>
+
+</div></div>
+
+<div class="preview" id="preview">
+  <div class="pbar">
+    <b id="pvTitle">Предпросмотр</b>
+    <button id="pvClose">✕</button>
+  </div>
+  <div class="pwrap" id="pvBody"></div>
+</div>
+
+
+<script>
+"use strict";
+let PDFDocument, degrees, StandardFonts, rgb;
+try {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  ({PDFDocument, degrees, StandardFonts, rgb} = PDFLib);
+} catch(e) { /* библиотеки догрузятся — каталог работает независимо */ }
+const $ = id => document.getElementById(id);
+const fmt = b => b < 1048576 ? (b/1024).toFixed(0)+" КБ" : (b/1048576).toFixed(2)+" МБ";
+const NAMES = ["Сжатие","Объединение","Страницы","Фото→PDF","Штамп","Нумерация","Текст","Инфо"];
+function res(el, ok, t){ el.className="res show "+(ok?"ok":"err"); el.innerHTML=t; }
+function hideRes(el){ el.className="res"; }
+function prog(el,p,t){
+  el.classList.add("show");
+  el.querySelector("i").style.width=p+"%";
+  el.querySelector("span").textContent=t||"";
+  if(p>=100) setTimeout(()=>el.classList.remove("show"),900);
+}
+function download(bytes,name){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+  a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+async function bytesOf(f){ return new Uint8Array(await f.arrayBuffer()); }
+function chips(el, items, sel, cb){
+  el.innerHTML="";
+  items.forEach((it,i)=>{
+    const c=document.createElement("span");
+    c.className="chip"+(i===sel?" sel":"");
+    c.textContent=it;
+    c.onclick=()=>{ [...el.children].forEach((x,k)=>x.classList.toggle("sel",k===i)); cb(i); };
+    el.appendChild(c);
+  });
+}
+
+/* ═══ каталог и переходы ═══ */
+const TOOLMETA = [
+  ["Сжатие PDF","уменьшить размер","#8e2f2f",
+   '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M12 7v3m0 0l-2-2m2 2l2-2M12 17v-3m0 0l-2 2m2-2l2 2"/></svg>'],
+  ["Объединение","иск + приложения","#2f5d8e",
+   '<svg viewBox="0 0 24 24"><rect x="8" y="3" width="13" height="13" rx="2"/><rect x="3" y="8" width="13" height="13" rx="2"/></svg>'],
+  ["Страницы","поворот, удаление","#3d7a52",
+   '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>'],
+  ["Фото → PDF","снимки в документ","#8e6b2f",
+   '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 3 3 4-4 4 4"/></svg>'],
+  ["Штамп","КОПИЯ, КОПИЯ ВЕРНА","#8e2f5d",
+   '<svg viewBox="0 0 24 24"><path d="M10 4h4v5h-4z"/><circle cx="12" cy="13" r="4"/><path d="M5 21h14"/></svg>'],
+  ["Нумерация","для прошивки","#2f8e86",
+   '<svg viewBox="0 0 24 24"><path d="M9 4L7.5 20M16.5 4L15 20M5 9h15M4 15h15"/></svg>'],
+  ["Чтение текста","OCR и копирование","#b06a35",
+   '<svg viewBox="0 0 24 24"><path d="M4 6h13M4 10h13M4 14h7"/><circle cx="15.5" cy="15.5" r="3.4"/><path d="M18 18l3 3"/></svg>'],
+  ["Метаданные","проверка файла","#4a5d8e",
+   '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>'],
+  ["ИИ-анализ","суть документа","#6b3d8e",
+   '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z"/></svg>'],
+];
+const panels=[...document.querySelectorAll(".panel")];
+const home=$("home"), grid=$("hgrid");
+let cur=-1;
+TOOLMETA.forEach((t,i)=>{
+  const c=document.createElement("div");
+  c.className="hcard";
+  c.innerHTML=`<div class="iq" style="background:${t[2]}">${t[3]}</div>
+    <b>${t[0]}</b><span>${t[1]}</span><span class="go" style="color:${t[2]}">→</span>`;
+  c.onclick=()=>openTool(i);
+  grid.appendChild(c);
+});
+function openTool(i){
+  cur=i;
+  panels.forEach((p,k)=>p.classList.toggle("open",k===i));
+  home.classList.add("dim");
+  $("hBack").classList.add("show");
+  $("hLogo").style.display="none";
+  $("hTitle").textContent=TOOLMETA[i][0];
+}
+function goHome(){
+  cur=-1;
+  panels.forEach(p=>p.classList.remove("open"));
+  home.classList.remove("dim");
+  $("hBack").classList.remove("show");
+  $("hLogo").style.display="";
+  $("hTitle").textContent="Помогатор PDF";
+}
+$("hBack").onclick=goHome;
+
+/* ═══ предпросмотр документа ═══ */
+async function openPreview(file){
+  if(!file) return;
+  $("pvTitle").textContent=file.name;
+  const body=$("pvBody");
+  body.innerHTML='<div class="ploading">Загрузка страниц…</div>';
+  $("preview").classList.add("show");
+  try{
+    const doc=await pdfjsLib.getDocument({data:(await bytesOf(file)).slice()}).promise;
+    body.innerHTML="";
+    const max=Math.min(doc.numPages,15);
+    for(let i=1;i<=max;i++){
+      const pg=await doc.getPage(i);
+      const scale=Math.min(2,(window.innerWidth-20)/pg.getViewport({scale:1}).width);
+      const v=pg.getViewport({scale});
+      const cv=document.createElement("canvas"); cv.width=v.width; cv.height=v.height;
+      await pg.render({canvasContext:cv.getContext("2d"),viewport:v}).promise;
+      const img=new Image(); img.src=cv.toDataURL("image/jpeg",.8);
+      body.appendChild(img);
+    }
+    if(doc.numPages>max){
+      const n=document.createElement("div"); n.className="ploading";
+      n.textContent=`…и ещё ${doc.numPages-max} стр. Показаны первые ${max}.`;
+      body.appendChild(n);
+    }
+  }catch(e){ body.innerHTML='<div class="ploading">Не удалось открыть (файл под паролем?).</div>'; }
+}
+$("pvClose").onclick=()=>$("preview").classList.remove("show");
+$("preview").onclick=e=>{ if(e.target===$("preview")) $("preview").classList.remove("show"); };
+
+/* ═══ 0. Сжатие ═══ */
+let cFile=null;
+$("cIn").onchange=()=>{ cFile=$("cIn").files[0]||null; $("cIn").value="";
+  $("cGo").disabled=!cFile; $("cPrev").disabled=!cFile;
+  $("cName").textContent=cFile?`${cFile.name} · ${fmt(cFile.size)}`:"файл не выбран"; };
+$("cPrev").onclick=()=>openPreview(cFile);
+$("cClr").onclick=()=>{ cFile=null; $("cGo").disabled=true; $("cPrev").disabled=true;
+  $("cName").textContent="файл не выбран"; hideRes($("cR")); };
+document.querySelectorAll(".panel .opt").forEach(o=>o.onclick=()=>{
+  o.parentElement.querySelectorAll(".opt").forEach(x=>x.classList.toggle("sel",x===o)); });
+$("cGo").onclick=async()=>{
+  if(!cFile) return; $("cGo").disabled=true;
+  try{
+    const sel=document.querySelector(".opt.sel");
+    const q=+sel.dataset.q, sc=+sel.dataset.s;
+    const src=await pdfjsLib.getDocument({data:(await bytesOf(cFile)).slice()}).promise;
+    const out=await PDFDocument.create();
+    for(let i=1;i<=src.numPages;i++){
+      prog($("cP"),Math.round(i/src.numPages*95),`Страница ${i}/${src.numPages}`);
+      const pg=await src.getPage(i);
+      const v1=pg.getViewport({scale:1}), v=pg.getViewport({scale:sc});
+      const cv=document.createElement("canvas"); cv.width=v.width; cv.height=v.height;
+      const ctx=cv.getContext("2d"); ctx.fillStyle="#fff"; ctx.fillRect(0,0,cv.width,cv.height);
+      await pg.render({canvasContext:ctx,viewport:v}).promise;
+      const img=await out.embedJpg(cv.toDataURL("image/jpeg",q));
+      out.addPage([v1.width,v1.height]).drawImage(img,{x:0,y:0,width:v1.width,height:v1.height});
+    }
+    const bytes=await out.save();
+    download(bytes,cFile.name.replace(/\.pdf$/i,"")+"_сжатый.pdf");
+    prog($("cP"),100,"Готово");
+    res($("cR"),true,`${fmt(cFile.size)} → ${fmt(bytes.length)}. Файл в «Загрузках».`);
+  }catch(e){ res($("cR"),false,"Ошибка: файл повреждён или под паролем."); }
+  $("cGo").disabled=false;
+};
+
+/* ═══ 1. Объединение ═══ */
+let mFiles=[];
+$("mIn").onchange=()=>{ mFiles.push(...$("mIn").files); $("mIn").value=""; mDraw(); };
+$("mClr").onclick=()=>{ mFiles=[]; mDraw(); hideRes($("mR")); };
+function mDraw(){
+  $("mGo").disabled=mFiles.length<2; $("mList").innerHTML="";
+  mFiles.forEach((f,i)=>{
+    const d=document.createElement("div"); d.className="row";
+    d.innerHTML=`<span class="n">${i+1}</span><span class="name">${f.name}</span>
+      <button>↑</button><button>↓</button><button class="rm">✕</button>`;
+    const [up,dn,rm]=d.querySelectorAll("button");
+    up.onclick=()=>{ if(i>0){[mFiles[i-1],mFiles[i]]=[mFiles[i],mFiles[i-1]];mDraw();} };
+    dn.onclick=()=>{ if(i<mFiles.length-1){[mFiles[i+1],mFiles[i]]=[mFiles[i],mFiles[i+1]];mDraw();} };
+    rm.onclick=()=>{ mFiles.splice(i,1); mDraw(); };
+    $("mList").appendChild(d);
+  });
+}
+$("mGo").onclick=async()=>{
+  $("mGo").disabled=true;
+  try{
+    const out=await PDFDocument.create();
+    for(let i=0;i<mFiles.length;i++){
+      prog($("mP"),Math.round((i+1)/mFiles.length*90),mFiles[i].name);
+      const d=await PDFDocument.load(await bytesOf(mFiles[i]));
+      (await out.copyPages(d,d.getPageIndices())).forEach(p=>out.addPage(p));
+    }
+    download(await out.save(),"объединённый.pdf");
+    prog($("mP"),100,"Готово");
+    res($("mR"),true,`Объединено файлов: ${mFiles.length}, страниц: ${out.getPageCount()}.`);
+  }catch(e){ res($("mR"),false,"Ошибка: один из файлов повреждён или под паролем."); }
+  $("mGo").disabled=false;
+};
+
+/* ═══ 2. Страницы ═══ */
+let pBytes=null, pState=[];
+$("pIn").onchange=async()=>{
+  const f=$("pIn").files[0]; $("pIn").value=""; if(!f) return;
+  $("pName").textContent=f.name;
+  try{
+    pBytes=await bytesOf(f);
+    const doc=await pdfjsLib.getDocument({data:pBytes.slice()}).promise;
+    pState=[];
+    for(let i=1;i<=doc.numPages;i++){
+      prog($("pP"),Math.round(i/doc.numPages*100),`Миниатюра ${i}/${doc.numPages}`);
+      const pg=await doc.getPage(i);
+      const v=pg.getViewport({scale:0.32});
+      const cv=document.createElement("canvas"); cv.width=v.width; cv.height=v.height;
+      await pg.render({canvasContext:cv.getContext("2d"),viewport:v}).promise;
+      pState.push({i:i-1,rot:0,url:cv.toDataURL("image/jpeg",.6),sel:false});
+    }
+    pDraw();
+  }catch(e){ res($("pR"),false,"Не удалось открыть файл."); }
+};
+$("pClr").onclick=()=>{ pBytes=null; pState=[]; pDraw();
+  $("pName").textContent="откроются миниатюры"; hideRes($("pR")); };
+function pDraw(){
+  $("pSave").disabled=!pState.length;
+  $("pExtract").disabled=!pState.some(s=>s.sel);
+  $("pGrid").innerHTML="";
+  pState.forEach((s,i)=>{
+    const d=document.createElement("div");
+    d.className="pg"+(s.sel?" selq":"");
+    d.innerHTML=`<img src="${s.url}" style="transform:rotate(${s.rot}deg)">
+      <div class="num">стр. ${i+1}</div>
+      <div class="acts"><button>⟳</button><button>✓</button><button>✕</button></div>`;
+    const [rot,chk,del]=d.querySelectorAll("button");
+    rot.onclick=()=>{ s.rot=(s.rot+90)%360; pDraw(); };
+    chk.onclick=()=>{ s.sel=!s.sel; pDraw(); };
+    del.onclick=()=>{ if(pState.length>1){ pState.splice(i,1); pDraw(); } };
+    $("pGrid").appendChild(d);
+  });
+}
+async function pBuild(states){
+  const src=await PDFDocument.load(pBytes.slice());
+  const out=await PDFDocument.create();
+  const pages=await out.copyPages(src,states.map(s=>s.i));
+  pages.forEach((p,k)=>{
+    p.setRotation(degrees(((p.getRotation().angle||0)+states[k].rot)%360));
+    out.addPage(p);
+  });
+  return out.save();
+}
+$("pSave").onclick=async()=>{ download(await pBuild(pState),"документ_ред.pdf");
+  res($("pR"),true,"Сохранено в «Загрузки»."); };
+$("pExtract").onclick=async()=>{
+  const sel=pState.filter(s=>s.sel);
+  download(await pBuild(sel),"выборка.pdf");
+  res($("pR"),true,`Извлечено страниц: ${sel.length}.`);
+};
+
+/* ═══ 3. Фото→PDF ═══ */
+let vFiles=[];
+$("vIn").onchange=()=>{ vFiles.push(...$("vIn").files); $("vIn").value=""; vDraw(); };
+$("vClr").onclick=()=>{ vFiles=[]; vDraw(); hideRes($("vR")); };
+function vDraw(){
+  $("vGo").disabled=!vFiles.length; $("vList").innerHTML="";
+  vFiles.forEach((f,i)=>{
+    const d=document.createElement("div"); d.className="row";
+    d.innerHTML=`<span class="n">${i+1}</span><span class="name">${f.name}</span>
+                 <button class="rm">✕</button>`;
+    d.querySelector("button").onclick=()=>{ vFiles.splice(i,1); vDraw(); };
+    $("vList").appendChild(d);
+  });
+}
+$("vGo").onclick=async()=>{
+  $("vGo").disabled=true;
+  try{
+    const out=await PDFDocument.create(); const A4=[595.28,841.89];
+    for(let i=0;i<vFiles.length;i++){
+      prog($("vP"),Math.round((i+1)/vFiles.length*90),vFiles[i].name);
+      const url=URL.createObjectURL(vFiles[i]);
+      const img=await new Promise((ok,bad)=>{const im=new Image();
+        im.onload=()=>ok(im); im.onerror=bad; im.src=url;});
+      const cv=document.createElement("canvas");
+      const k0=Math.min(1,1600/Math.max(img.width,img.height));
+      cv.width=img.width*k0; cv.height=img.height*k0;
+      cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+      URL.revokeObjectURL(url);
+      const jpg=await out.embedJpg(cv.toDataURL("image/jpeg",.85));
+      const land=jpg.width>jpg.height;
+      const [pw,ph]=land?[A4[1],A4[0]]:A4;
+      const k=Math.min((pw-56)/jpg.width,(ph-56)/jpg.height);
+      out.addPage([pw,ph]).drawImage(jpg,{x:(pw-jpg.width*k)/2,y:(ph-jpg.height*k)/2,
+        width:jpg.width*k,height:jpg.height*k});
+    }
+    download(await out.save(),"фото_документ.pdf");
+    prog($("vP"),100,"Готово");
+    res($("vR"),true,`PDF из ${vFiles.length} фото — в «Загрузках».`);
+  }catch(e){ res($("vR"),false,"Ошибка обработки фото."); }
+  $("vGo").disabled=false;
+};
+
+/* ═══ 4. Штамп ═══ */
+let sFile=null, sPosI=0, sColI=0;
+const S_POS=["По диагонали","Верх-право","Верх-лево","Низ-право","Низ-лево"];
+const S_COL=[["Красный","#8e2f2f"],["Серый","#6f6f6f"],["Синий","#26417f"]];
+chips($("sPresets"),["КОПИЯ","КОПИЯ ВЕРНА","ДУБЛИКАТ","ОБРАЗЕЦ"],0,
+      i=>$("sText").value=["КОПИЯ","КОПИЯ ВЕРНА","ДУБЛИКАТ","ОБРАЗЕЦ"][i]);
+chips($("sPos"),S_POS,0,i=>sPosI=i);
+chips($("sCol"),S_COL.map(c=>c[0]),0,i=>sColI=i);
+$("sIn").onchange=()=>{ sFile=$("sIn").files[0]||null; $("sIn").value="";
+  $("sGo").disabled=!sFile; $("sPrev").disabled=!sFile;
+  $("sName").textContent=sFile?sFile.name:"файл не выбран"; };
+$("sPrev").onclick=()=>openPreview(sFile);
+$("sClr").onclick=()=>{ sFile=null; $("sGo").disabled=true; $("sPrev").disabled=true;
+  $("sName").textContent="файл не выбран"; hideRes($("sR")); };
+$("sGo").onclick=async()=>{
+  const text=$("sText").value.trim();
+  if(!sFile||!text){ res($("sR"),false,"Выберите файл и введите текст."); return; }
+  $("sGo").disabled=true;
+  try{
+    const src=await pdfjsLib.getDocument({data:(await bytesOf(sFile)).slice()}).promise;
+    const out=await PDFDocument.create();
+    for(let i=1;i<=src.numPages;i++){
+      prog($("sP"),Math.round(i/src.numPages*95),`Страница ${i}/${src.numPages}`);
+      const pg=await src.getPage(i);
+      const v1=pg.getViewport({scale:1}), v=pg.getViewport({scale:1.6});
+      const cv=document.createElement("canvas"); cv.width=v.width; cv.height=v.height;
+      const ctx=cv.getContext("2d"); ctx.fillStyle="#fff";
+      ctx.fillRect(0,0,cv.width,cv.height);
+      await pg.render({canvasContext:ctx,viewport:v}).promise;
+      ctx.fillStyle=S_COL[sColI][1];
+      if(sPosI===0){
+        ctx.save(); ctx.globalAlpha=.3;
+        ctx.translate(cv.width/2,cv.height/2); ctx.rotate(-Math.PI/4);
+        ctx.font=`bold ${Math.round(cv.width/8)}px Georgia`;
+        ctx.textAlign="center"; ctx.fillText(text,0,0); ctx.restore();
+      }else{
+        ctx.globalAlpha=.95;
+        ctx.font=`bold ${Math.round(cv.width/28)}px Georgia`;
+        const m=ctx.measureText(text), pad=28;
+        const x=(sPosI===2||sPosI===4)?pad:cv.width-m.width-pad;
+        const y=(sPosI<=2)?pad+cv.width/28:cv.height-pad;
+        ctx.fillText(text,x,y); ctx.globalAlpha=1;
+      }
+      const img=await out.embedJpg(cv.toDataURL("image/jpeg",.85));
+      out.addPage([v1.width,v1.height]).drawImage(img,{x:0,y:0,width:v1.width,height:v1.height});
+    }
+    download(await out.save(),sFile.name.replace(/\.pdf$/i,"")+"_штамп.pdf");
+    prog($("sP"),100,"Готово");
+    res($("sR"),true,`Штамп «${text}» поставлен. Файл в «Загрузках».`);
+  }catch(e){ res($("sR"),false,"Ошибка обработки файла."); }
+  $("sGo").disabled=false;
+};
+
+/* ═══ 5. Нумерация ═══ */
+let nFile=null, nPosI=3, nFmtI=0, nSkipOn=false;
+chips($("nPos"),["Верх-центр","Верх-право","Низ-центр","Низ-право"],3,i=>nPosI=i);
+chips($("nFmt"),["5","- 5 -","[ 5 ]"],0,i=>nFmtI=i);
+$("nSkip").onclick=()=>{ nSkipOn=!nSkipOn; $("nSkip").classList.toggle("on",nSkipOn); };
+$("nIn").onchange=()=>{ nFile=$("nIn").files[0]||null; $("nIn").value="";
+  $("nGo").disabled=!nFile; $("nPrev").disabled=!nFile;
+  $("nName").textContent=nFile?nFile.name:"файл не выбран"; };
+$("nPrev").onclick=()=>openPreview(nFile);
+$("nClr").onclick=()=>{ nFile=null; $("nGo").disabled=true; $("nPrev").disabled=true;
+  $("nName").textContent="файл не выбран"; hideRes($("nR")); };
+$("nGo").onclick=async()=>{
+  if(!nFile) return; $("nGo").disabled=true;
+  try{
+    const doc=await PDFDocument.load(await bytesOf(nFile));
+    const font=await doc.embedFont(StandardFonts.Helvetica);
+    const pages=doc.getPages();
+    let num=Math.max(1,parseInt($("nStart").value||"1"));
+    pages.forEach((p,i)=>{
+      prog($("nP"),Math.round((i+1)/pages.length*90),`Страница ${i+1}`);
+      if(nSkipOn&&i===0) return;
+      const lab=[String(num),`- ${num} -`,`[ ${num} ]`][nFmtI];
+      const size=11, w=font.widthOfTextAtSize(lab,size);
+      const {width,height}=p.getSize();
+      const x=(nPosI===0||nPosI===2)?(width-w)/2:width-w-40;
+      const y=(nPosI<=1)?height-28:18;
+      p.drawText(lab,{x,y,size,font,color:rgb(0,0,0)});
+      num++;
+    });
+    download(await doc.save(),nFile.name.replace(/\.pdf$/i,"")+"_нумерация.pdf");
+    prog($("nP"),100,"Готово");
+    res($("nR"),true,"Нумерация проставлена. Файл в «Загрузках».");
+  }catch(e){ res($("nR"),false,"Ошибка: файл повреждён или под паролем."); }
+  $("nGo").disabled=false;
+};
+
+/* ═══ 6. Текст ═══ */
+let tFile=null;
+$("tIn").onchange=async()=>{
+  tFile=$("tIn").files[0]; $("tIn").value=""; if(!tFile) return;
+  $("tName").textContent=tFile.name;
+  $("tOut").value=""; $("tOcr").style.display="none"; $("tCopy").disabled=true;
+  hideRes($("tR"));
+  if(/\.pdf$/i.test(tFile.name)||tFile.type==="application/pdf"){
+    try{
+      const doc=await pdfjsLib.getDocument({data:(await bytesOf(tFile)).slice()}).promise;
+      let text="";
+      for(let i=1;i<=doc.numPages;i++){
+        prog($("tP"),Math.round(i/doc.numPages*95),`Страница ${i}/${doc.numPages}`);
+        const tc=await (await doc.getPage(i)).getTextContent();
+        text+=`===== Страница ${i} =====\n`+
+              tc.items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim()+"\n\n";
+      }
+      prog($("tP"),100,"Готово");
+      if(text.replace(/=+ Страница \d+ =+\n\n/g,"").trim().length<5){
+        $("tOut").value="Текстового слоя нет — это скан. Нажмите «Распознать (OCR)».";
+        $("tOcr").style.display="block";
+      }else{
+        $("tOut").value=text.trim(); $("tOut").readOnly=false; $("tCopy").disabled=false;
+      }
+    }catch(e){ res($("tR"),false,"Не удалось открыть PDF."); }
+  }else{
+    $("tOut").value="Фото загружено. Нажмите «Распознать (OCR)».";
+    $("tOcr").style.display="block";
+  }
+};
+$("tClr").onclick=()=>{ tFile=null; $("tOut").value=""; $("tOut").readOnly=true;
+  $("tCopy").disabled=true; $("tOcr").style.display="none";
+  $("tName").textContent="файл не выбран"; hideRes($("tR")); };
+$("tOcr").onclick=async()=>{
+  if(!tFile) return; $("tOcr").disabled=true;
+  try{
+    let source=tFile;
+    if(/\.pdf$/i.test(tFile.name)||tFile.type==="application/pdf"){
+      const doc=await pdfjsLib.getDocument({data:(await bytesOf(tFile)).slice()}).promise;
+      const pg=await doc.getPage(1);
+      const v=pg.getViewport({scale:2.2});
+      const cv=document.createElement("canvas"); cv.width=v.width; cv.height=v.height;
+      await pg.render({canvasContext:cv.getContext("2d"),viewport:v}).promise;
+      source=cv;
+    }
+    const r=await Tesseract.recognize(source,"rus+eng",{
+      logger:m=>{ if(m.status==="recognizing text")
+        prog($("tP"),Math.round(m.progress*100),"Распознавание…"); }});
+    $("tOut").value=(r.data.text||"").trim()||"Распознать не удалось.";
+    $("tOut").readOnly=false; $("tCopy").disabled=!r.data.text;
+    prog($("tP"),100,"Готово");
+    res($("tR"),true,"Распознано. Для PDF-сканов обрабатывается первая страница.");
+  }catch(e){ res($("tR"),false,"OCR недоступен: нужен интернет (модель грузится из сети)."); }
+  $("tOcr").disabled=false;
+};
+$("tCopy").onclick=async()=>{
+  try{ await navigator.clipboard.writeText($("tOut").value);
+       res($("tR"),true,"Текст скопирован."); }
+  catch(e){ $("tOut").select(); document.execCommand("copy");
+       res($("tR"),true,"Текст скопирован."); }
+};
+
+/* ═══ 7. Инфо ═══ */
+let iFile=null;
+const IFLD=[["getTitle","Заголовок"],["getAuthor","Автор"],["getSubject","Тема"],
+            ["getCreator","Создано в"],["getProducer","Обработчик"],
+            ["getCreationDate","Дата создания"],["getModificationDate","Дата изменения"]];
+$("iIn").onchange=async()=>{
+  iFile=$("iIn").files[0]||null; $("iIn").value=""; if(!iFile) return;
+  $("iName").textContent=iFile.name; hideRes($("iR"));
+  try{
+    const doc=await PDFDocument.load(await bytesOf(iFile),{updateMetadata:false});
+    const kv=$("iKV"); kv.style.display="block"; kv.innerHTML="";
+    kv.insertAdjacentHTML("beforeend",
+      `<div><b>Страниц</b><span>${doc.getPageCount()}</span></div>
+       <div><b>Размер</b><span>${fmt(iFile.size)}</span></div>`);
+    IFLD.forEach(([m,lab])=>{
+      let v=""; try{ v=doc[m](); }catch(e){}
+      if(v instanceof Date) v=v.toLocaleString("ru-RU");
+      kv.insertAdjacentHTML("beforeend",
+        `<div><b>${lab}</b><span>${v||"—"}</span></div>`);
+    });
+    $("iGo").disabled=false; $("iPrev").disabled=false;
+  }catch(e){ res($("iR"),false,"Не удалось открыть файл."); }
+};
+$("iClr").onclick=()=>{ iFile=null; $("iGo").disabled=true; $("iPrev").disabled=true;
+  $("iKV").style.display="none"; $("iName").textContent="файл не выбран";
+  hideRes($("iR")); };
+$("iPrev").onclick=()=>openPreview(iFile);
+$("iGo").onclick=async()=>{
+  if(!iFile) return; $("iGo").disabled=true;
+  try{
+    const doc=await PDFDocument.load(await bytesOf(iFile));
+    doc.setTitle(""); doc.setAuthor(""); doc.setSubject("");
+    doc.setCreator(""); doc.setProducer(""); doc.setKeywords([]);
+    download(await doc.save(),iFile.name.replace(/\.pdf$/i,"")+"_очищенный.pdf");
+    res($("iR"),true,"Метаданные удалены. Файл в «Загрузках».");
+  }catch(e){ res($("iR"),false,"Ошибка обработки файла."); }
+  $("iGo").disabled=false;
+};
+
+/* ═══ 8. ИИ-анализ (DeepSeek) ═══ */
+const AI_MODES=[
+  ["Суть документа","Кратко и понятно изложи суть этого документа: о чём он, "
+    +"кто стороны, какие основные положения. Пиши простым языком."],
+  ["Риски и слабые места","Проанализируй документ как юрист: выяви риски, "
+    +"невыгодные или спорные условия, слабые места, на что обратить внимание."],
+  ["Сроки и обязанности","Выдели из документа все сроки, даты, обязанности "
+    +"сторон и последствия их нарушения. Оформи списком."],
+  ["Свободный вопрос","Проанализируй приложенный текст."],
+];
+let aiModeI=0, aiFiles=[], aiKey="";
+try{ aiKey=localStorage.getItem("ai_key")||""; }catch(e){}
+chips($("aiMode"),AI_MODES.map(m=>m[0]),0,i=>aiModeI=i);
+if(aiKey){ $("aiKey").value=aiKey; }
+$("aiKeySave").onclick=()=>{
+  aiKey=$("aiKey").value.trim();
+  try{ localStorage.setItem("ai_key",aiKey); }catch(e){}
+  res($("aiR"),true,"Ключ сохранён на этом устройстве.");
+};
+$("aiIn").onchange=()=>{ aiFiles.push(...$("aiIn").files); $("aiIn").value=""; aiDraw(); };
+$("aiClr").onclick=()=>{ aiFiles=[]; $("aiText").value=""; aiDraw();
+  hideRes($("aiR")); $("aiOut").style.display="none"; $("aiCopy").style.display="none"; };
+function aiDraw(){
+  $("aiFiles").innerHTML="";
+  aiFiles.forEach((f,i)=>{
+    const d=document.createElement("div"); d.className="row";
+    d.innerHTML=`<span class="n">${i+1}</span><span class="name">${f.name}</span>
+                 <button class="rm">✕</button>`;
+    d.querySelector("button").onclick=()=>{ aiFiles.splice(i,1); aiDraw(); };
+    $("aiFiles").appendChild(d);
+  });
+}
+async function aiExtract(file){
+  // PDF → текстовый слой, при пустом — OCR первой страницы; изображение → OCR
+  if(/\.pdf$/i.test(file.name)||file.type==="application/pdf"){
+    try{
+      const doc=await pdfjsLib.getDocument({data:(await bytesOf(file)).slice()}).promise;
+      let t="";
+      for(let i=1;i<=doc.numPages;i++){
+        const tc=await (await doc.getPage(i)).getTextContent();
+        t+=tc.items.map(x=>x.str).join(" ")+"\n";
+      }
+      if(t.trim().length>20) return t.trim();
+      // скан — OCR первой страницы
+      const pg=await doc.getPage(1);
+      const v=pg.getViewport({scale:2});
+      const cv=document.createElement("canvas"); cv.width=v.width; cv.height=v.height;
+      await pg.render({canvasContext:cv.getContext("2d"),viewport:v}).promise;
+      const r=await Tesseract.recognize(cv,"rus+eng");
+      return (r.data.text||"").trim();
+    }catch(e){ return ""; }
+  }else{
+    const r=await Tesseract.recognize(file,"rus+eng");
+    return (r.data.text||"").trim();
+  }
+}
+$("aiGo").onclick=async()=>{
+  if(!aiKey){ res($("aiR"),false,"Сначала вставьте ключ доступа (внизу раздела)."); return; }
+  $("aiGo").disabled=true; hideRes($("aiR"));
+  $("aiOut").style.display="none"; $("aiCopy").style.display="none";
+  try{
+    let text=$("aiText").value.trim();
+    for(let i=0;i<aiFiles.length;i++){
+      prog($("aiP"),Math.round((i+1)/(aiFiles.length+1)*60),`Читаю ${aiFiles[i].name}…`);
+      const t=await aiExtract(aiFiles[i]);
+      text+="\n\n===== "+aiFiles[i].name+" =====\n"+t;
+    }
+    text=text.trim();
+    if(!text){ res($("aiR"),false,"Нет текста для анализа — добавьте файл или вставьте текст."); 
+               $("aiGo").disabled=false; $("aiP").classList.remove("show"); return; }
+    if(text.length>24000) text=text.slice(0,24000)+"\n…[текст обрезан]";
+    prog($("aiP"),75,"ИИ анализирует…");
+    const sys="Ты — опытный юрист по праву РФ. Отвечай по-русски, структурно и по делу. "
+      +"Не выдумывай нормы и реквизиты, которых нет в тексте.";
+    const resp=await fetch("https://api.deepseek.com/chat/completions",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+aiKey},
+      body:JSON.stringify({model:"deepseek-chat",
+        messages:[{role:"system",content:sys},
+                  {role:"user",content:AI_MODES[aiModeI][1]+"\n\nТЕКСТ:\n"+text}],
+        temperature:0.3})
+    });
+    if(!resp.ok){
+      const code=resp.status;
+      res($("aiR"),false, code===401?"Ключ доступа неверный или устарел.":
+          code===402?"На счёте DeepSeek закончились средства.":
+          "Ошибка сервиса ИИ (код "+code+"). Попробуйте позже.");
+      $("aiGo").disabled=false; $("aiP").classList.remove("show"); return;
+    }
+    const data=await resp.json();
+    const answer=(data.choices&&data.choices[0]&&data.choices[0].message.content)||"Пустой ответ.";
+    prog($("aiP"),100,"Готово");
+    $("aiOut").textContent=answer; $("aiOut").style.display="block";
+    $("aiCopy").style.display="block";
+    res($("aiR"),true,"Анализ готов. Проверяйте выводы — ИИ может ошибаться.");
+  }catch(e){
+    res($("aiR"),false,"Не удалось связаться с ИИ. Проверьте интернет.");
+    $("aiP").classList.remove("show");
+  }
+  $("aiGo").disabled=false;
+};
+$("aiCopy").onclick=async()=>{
+  try{ await navigator.clipboard.writeText($("aiOut").textContent);
+       res($("aiR"),true,"Ответ скопирован."); }
+  catch(e){ res($("aiR"),true,"Скопируйте вручную выделением."); }
+};
+</script>
+</body>
+</html>
